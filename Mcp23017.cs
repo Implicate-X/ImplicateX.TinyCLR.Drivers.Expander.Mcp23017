@@ -1560,45 +1560,45 @@ namespace ImplicateX.TinyCLR.Drivers.Expander
 			/// Processes a single GPIO interrupt cycle for port A by reading interrupt state, collecting changed pins, and
 			/// invoking queued value-changed handlers.
 			/// </summary>
-			/// <remarks>Uses a fallback comparison against the current port state when interrupt flags are already
-			/// cleared due to timing, and updates the cached last-known port value.</remarks>
+			/// <remarks>Reads interrupt flags before the captured port state, which clears the interrupt. The current
+			/// state is also compared with the capture to account for changes during interrupt servicing.</remarks>
 			/// <returns><see langword="true"/> when one or more pin changes are detected and dispatched; otherwise, <see
 			/// langword="false"/>.</returns>
 			private bool ServiceInterruptsOnce()
 			{
-				GpioPinValueChangedEventHandler[] handlers = new GpioPinValueChangedEventHandler[ PinCountValue ];
-				GpioPinEdge[] edges = new GpioPinEdge[ PinCountValue ];
+				GpioPinValueChangedEventHandler[] handlers = new GpioPinValueChangedEventHandler[ PinCountValue * 2 ];
+				GpioPinEdge[] edges = new GpioPinEdge[ PinCountValue * 2 ];
 				int count = 0;
 
 				lock( this.syncRoot )
 				{
 					this.EnsureNotDisposed();
 
-					byte capturedA = this.owner.ReadRegister( Register.INTCAP, Port.A );
-					byte currentA = this.owner.ReadRegister( Register.GPIO, Port.A );
 					byte intfA = this.owner.ReadRegister( Register.INTF, Port.A );
+					if( intfA == 0 )
+					{
+						return false;
+					}
 
+					byte capturedA = this.owner.ReadRegister( Register.INTCAP, Port.A );
 					this.CollectChangedPinsFromInterruptStatus(
 						Port.A,
-						intfA,
+						0xFF,
 						this.lastPortValues[ 0 ],
 						capturedA,
 						handlers,
 						edges,
 						ref count );
 
-					if( count == 0 )
-					{
-						// Fallback, if INTF is already 0 in the timing case
-						this.CollectChangedPinsFromInterruptStatus(
-							Port.A,
-							0xFF,
-							this.lastPortValues[ 0 ],
-							currentA,
-							handlers,
-							edges,
-							ref count );
-					}
+					byte currentA = this.owner.ReadRegister( Register.GPIO, Port.A );
+					this.CollectChangedPinsFromInterruptStatus(
+						Port.A,
+						0xFF,
+						capturedA,
+						currentA,
+						handlers,
+						edges,
+						ref count );
 
 					this.lastPortValues[ 0 ] = currentA;
 				}
